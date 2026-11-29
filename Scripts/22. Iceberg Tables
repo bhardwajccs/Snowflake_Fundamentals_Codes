@@ -92,6 +92,304 @@ BI and analytics use native tables
 
 Use this rule of thumb:
 
+
+
+*/
+
+Apcahe Iceburg Tables in Snowflake
+
+open table formats.
+
+It defines:
+• How table metadata is stored
+• How data files are organized
+• How snapshots and schema evolution work
+
+Iceberg itself is not a database.
+It is a specification that engines like Snowflake, Spark can read and write.
+
+In Snowflake, Iceberg tables are stored in external object storage such as cloud buckets.
+Snowflake reads and writes data through Iceberg metadata.
+This is different from native Snowflake tables.
+
+What Iceberg solves really well ?
+
+If you need multiple engines to read and write the same data, Iceberg is a strong choice.
+
+Examples:
+• Spark for processing
+• Snowflake for analytics
+
+Iceberg avoids data duplication between systems.
+
+It is an open table formats.
+Iceberg metadata is open and portable.
+You are not locked into one vendor storage format.
+
+
+Schema evolution
+
+Iceberg handles:
+• Column additions
+• Column renames
+• Type evolution
+
+without rewriting entire datasets.
+
+This is valuable for fast changing event data.
+
+
+-- Why Not Iceberg Tables ?
+
+Performance is not the same as native tables
+
+Snowflake native tables are deeply optimized.
+
+They use:
+• Micro partitions
+• Automatic clustering
+• Result cache
+• Search optimization
+• Materialized views
+
+Iceberg tables do not benefit from most of these optimizations.
+
+There is:
+• No automatic clustering
+• No micro partition pruning
+• No automatic reclustering
+• Slower dashboards
+• Higher query cost
+• More operational complexity
+. Performance depends heavily on how data is written by upstream engines.
+
+For heavy analytics, native tables are usually faster.
+
+
+Cost control becomes harder
+
+Because data lives outside Snowflake storage:
+
+• Snowflake cannot optimize file layout
+• Poor file sizes increase scan cost
+• Bad partitioning hurts every query
+
+If upstream writes many small files, Snowflake pays the price every time it reads them.
+
+
+
+-- Best Snowflake Project has mix of both tables
+
+External systems write Iceberg tables
+Snowflake reads Iceberg for ingestion
+Snowflake transforms into native tables
+BI and analytics use native tables
+
+
+Use this rule of thumb:
+
+If Snowflake is your primary analytics engine, use native tables.
+If Snowflake is one of many engines, consider Iceberg.
+
+*/
+
+-- Architecture
+
+-- Azure ADLS Gen2: To store Iceberg data files (Parquet), metadata files and manifests.
+-- External Volume: To establish connectivity between Snowflake and Azure storage.
+-- Data is written to ADLS in Parquet Format.
+-- Iceberg metadata and manifest files maintain the table structure
+-- DDL, COPY INTO, CTAS
+-- Snowflake: To create and query Iceberg tables.
+
+-- We use Snowflake-managed Iceberg catalog with Azure ADLS as the external storage.
+
+
+-- STEP 1
+
+-- use dfs for ADLS Gen2
+
+-- azure://lalitsadatalake.dfs.core.windows.net/iceberg-data/snowflake/
+
+
+-- STEP 2
+
+-- Make "External Volumn in SNOWFLAKE" -- Connect SF to Azure
+
+USE ROLE ACCOUNTADMIN;
+
+CREATE OR REPLACE EXTERNAL VOLUME AZURE_ICEBERG_VOLUME
+    STORAGE_LOCATIONS =
+    (
+        (
+            NAME = 'AZURE_ADLS_LOCATION'
+            STORAGE_PROVIDER = 'AZURE'
+            STORAGE_BASE_URL =
+              'azure://lalitdatalake.dfs.core.windows.net/iceberg-data/snowflake/'
+            AZURE_TENANT_ID = '5df7bfe8-c66e-4465-9a6b-7636fd5c6dd8'
+        )
+    )
+    ALLOW_WRITES = TRUE;
+
+
+-- STEP 3
+
+-- Give SNOWFLAKE Access in Azure
+-- Storage Blob Data Contributor
+
+DESC EXTERNAL VOLUME AZURE_ICEBERG_VOLUME;
+
+-- TEST
+
+SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME(
+    'AZURE_ICEBERG_VOLUME'
+);
+
+
+-- STEP 4
+
+-- DB and Schema, Compute
+
+CREATE OR REPLACE DATABASE ICEBERG_DB;
+
+CREATE OR REPLACE SCHEMA ICEBERG_DB.RAW;
+
+USE DATABASE ICEBERG_DB;
+
+USE SCHEMA RAW;
+
+CREATE OR REPLACE WAREHOUSE ICEBERG_WH
+    WAREHOUSE_SIZE = 'XSMALL'
+    AUTO_SUSPEND = 60
+    AUTO_RESUME = TRUE;
+
+-- Cancel Long Query
+
+SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME(
+    'AZURE_ICEBERG_VOLUME'
+);
+
+-- Make Table 
+
+CREATE OR REPLACE TABLE RETAIL_SALES_SOURCE
+(
+    ORDER_ID NUMBER,
+    CUSTOMER_NAME VARCHAR(100),
+    PRODUCT_NAME VARCHAR(100),
+    QUANTITY NUMBER,
+    SALES_AMOUNT NUMBER(12,2),
+    ORDER_DATE DATE,
+    REGION VARCHAR(50)
+);
+
+INSERT INTO RETAIL_SALES_SOURCE VALUES
+(1001, 'John', 'Laptop', 2, 2400, '2026-11-01', 'East'),
+(1002, 'David', 'Mobile', 3, 1800, '2026-11-02', 'West'),
+(1003, 'Smith', 'Tablet', 1, 500, '2026-11-03', 'North'),
+(1004, 'Peter', 'Laptop', 1, 1200, '2026-11-04', 'East'),
+(1005, 'James', 'Mobile', 2, 1200, '2026-11-05', 'South');
+
+SELECT * FROM RETAIL_SALES_SOURCE;
+
+
+
+-- Make Snowflake Iceberg Table with Snowflake as the catalog and Azure ADLS as the physical storage.
+-- Snowflake writes Parquet data files and Iceberg metadata files to your Azure storage location.
+-- create Iceberg data and metadata in Azure ADLS.
+
+CREATE OR REPLACE ICEBERG TABLE RETAIL_SALES_ICEBERG
+(
+    ORDER_ID NUMBER(20,2),
+    CUSTOMER_NAME VARCHAR,
+    PRODUCT_NAME VARCHAR,
+    QUANTITY NUMBER(20,2),
+    SALES_AMOUNT NUMBER(12,2),
+    ORDER_DATE DATE,
+    REGION VARCHAR
+)
+PARTITION BY (REGION)
+EXTERNAL_VOLUME = 'AZURE_ICEBERG_VOLUME'
+CATALOG = 'SNOWFLAKE'
+BASE_LOCATION = 'retail_sales_iceberg';
+
+
+
+-- Insert Data
+
+INSERT INTO RETAIL_SALES_ICEBERG
+SELECT *
+FROM RETAIL_SALES_SOURCE;
+
+
+/*
+
+-- CTAS
+
+CREATE OR REPLACE ICEBERG TABLE RETAIL_SALES_ICEBERG_CTAS
+(
+    ORDER_ID NUMBER,
+    CUSTOMER_NAME VARCHAR(100),
+    PRODUCT_NAME VARCHAR(100),
+    QUANTITY NUMBER,
+    SALES_AMOUNT NUMBER(12,2),
+    ORDER_DATE DATE,
+    REGION VARCHAR(50)
+)
+EXTERNAL_VOLUME = 'AZURE_ICEBERG_VOLUME'
+CATALOG = 'SNOWFLAKE'
+BASE_LOCATION = 'retail_sales_iceberg_ctas'
+AS
+SELECT *
+FROM RETAIL_SALES_SOURCE;
+
+*/
+
+
+-- Validation
+
+-- Read Iceberg data
+SELECT *
+FROM RETAIL_SALES_ICEBERG;
+
+-- Check total records
+SELECT COUNT(*)
+FROM RETAIL_SALES_ICEBERG;
+
+-- Check table definition
+DESC ICEBERG TABLE RETAIL_SALES_ICEBERG;
+
+-- List Iceberg tables
+SHOW ICEBERG TABLES IN SCHEMA ICEBERG_DB.RAW;
+
+
+-- Check Iceberg metadata
+
+SELECT *
+FROM ICEBERG_DB.INFORMATION_SCHEMA.ICEBERG_TABLES;
+
+-- Azure Portal > Snowflake > See Metadata
+
+
+
+-- Add More Data
+
+INSERT INTO RETAIL_SALES_ICEBERG
+VALUES
+(1006, 'Michael', 'Laptop', 2, 2400,
+ '2026-11-06', 'West'),
+(1007, 'Robert', 'Mobile', 1, 600,
+ '2026-11-07', 'North');
+
+
+ SELECT
+    REGION,
+    COUNT(*) AS TOTAL_ORDERS,
+    SUM(SALES_AMOUNT) AS TOTAL_SALES
+FROM RETAIL_SALES_ICEBERG
+GROUP BY REGION;
+
+-- Snowflake updates the Iceberg table's data and metadata as part of the write operation.
+
 If Snowflake is your primary analytics engine, use native tables.
 If Snowflake is one of many engines, consider Iceberg.
 
