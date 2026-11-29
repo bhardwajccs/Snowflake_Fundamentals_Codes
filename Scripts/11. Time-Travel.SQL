@@ -15,78 +15,104 @@ By DEFAULT Tables have Parent’s (Schema) Retention Period – 1 day.
 
 
 -- FAIL SAFE
--- Once Time Travel Period is Over >> Data enter into Fail Safe for 7 days -- Only fro Permanent Tables
+-- Once Time Travel Period is Over >> Data enter into Fail Safe for 7 days -- Only for Permanent Tables
 -- Non- Configuarble
 -- Only SNOWFLAKE Team can Recover
 
 
 */
 
-Select * from DUMMY;
+Select * from FIN;
 
 SHOW TABLES; -- DEFAULT "retention_time" = 1 day
 
-ALTER TABLE DUMMY SET DATA_RETENTION_TIME_IN_DAYS = 10; -- Changed 
+ALTER TABLE FIN SET DATA_RETENTION_TIME_IN_DAYS = 10; -- Changed 
 
 -- Since every SCHAME has DEFAULT " Retention_Time = 1 " Days so tables alswo take it as 1 day by DEAFULT.
 -- It follwos Parent Strategy if not specified.
+
 SHOW SCHEMAS;  -- 1 day
 
-ALTER SCHEMA TESTSCHEMA SET DATA_RETENTION_TIME_IN_DAYS = 80;
+ALTER SCHEMA LALIT_SCHEMA SET DATA_RETENTION_TIME_IN_DAYS = 80;
+
 SHOW SCHEMAS;
 
--- AUTO all Tables in SCHEMA will also get DEAFULT = 15 Days
+-- AUTOMATICALLY all Tables in SCHEMA will also get DEAFULT = 15 Days
+
 SHOW TABLES;
 
-Select * from dummy;
+Select * from FIN;
 
 -- PROBLEM_1
--- If Accidently DROP Schema
-DROP SCHEMA TESTSCHEMA;
+
+-- Accidently DROP Schema
+
+DROP SCHEMA LALIT_SCHEMA;
 
 -- Solution
-UNDROP SCHEMA TESTSCHEMA; -- Restored Back due to Retention_Time Period -- TIME TRAVEL.
+
+UNDROP SCHEMA LALIT_SCHEMA; -- Restored Back due to Retention_Time Period -- TIME TRAVEL.
+
+SHOW TABLES IN SCHEMA LALIT_DB.LALIT_SCHEMA;
+
+SELECT CURRENT_ROLE();
+
+-- Still if you can't see Tables after Restoring Schema
+
+GRANT USAGE ON DATABASE LALIT_DB TO ROLE ACCOUNTADMIN;
+
+GRANT USAGE ON SCHEMA LALIT_DB.LALIT_SCHEMA TO ROLE ACCOUNTADMIN;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA LALIT_DB.LALIT_SCHEMA TO ROLE ACCOUNTADMIN;
+
+SELECT * FROM Fin;
 
 
 
 -- PROBLEM_2
 
-UPDATE Fin SET UNITSSOLD = 0; ---- Accident DML Operation done.
+-- Accidental DML Operation done.
 
-Select * from FIN;
+UPDATE Fin SET UNITSSOLD = 0; 
+
+SELECT UNITSSOLD FROM Fin;
+
 
 -- Solutions
 
--- 3 Ways to Access Historical data in TIME TRAVEL
+-- 3 Ways to Access Historical data in TIME TRAVEL.
 
--- Way_1
+-- Solution_1 
 
 -- At Specific Time / Day
-Select * from FIN;
 
+Select * from Fin;
 
-Select * from FIN AT (timestamp => '2026-08-26 10:05:32'::TIMESTAMP_NTZ);-- Works now
+Select * from FIN AT (timestamp => '2026-11-28 19:49:00'::TIMESTAMP_NTZ);-- Works now
 
 -- way_2
+
 -- To Query 5/10 Minute back data
-Select * from FIN AT (OFFSET => -800); -- Someone may be caused this issue 2000 seconds ago
+
+Select * from FIN AT (OFFSET => -603); -- Take Time in Seconds
 
 
 -- Way_3
--- Accessing for any Query_ID -- BEST
 
--- Find the Query_ID
--- Query History > SQL Text = Table name > There see UPDATE Statement > Copy Query_ID
+-- Based on Query_ID -- BEST
 
-Select * from FIN BEFORE (statement => '01c6a6a5-0004-bf5a-0000-71e5000434b6'); -- See Original data
+-- Find the Query_ID -- Query Profile
+
+Select * from FIN BEFORE (statement => '01c8b9af-020a-1c3d-0013-6fbe0002af02'); -- See Original data
 
 
--- Note :- PBI Guy may be using this table
+-- Note :- Analytics Team downstream may have been using that Data
 
 -- Take help of "Zero Copy Clone" so that his work in Not impacted.
 
 
 -- No of Bytes allocated -- INFO
+
 -- Columns
     -- Active_Bytes
     -- Time_Travel_Bytes
