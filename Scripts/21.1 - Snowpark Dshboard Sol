@@ -1,0 +1,290 @@
+
+import streamlit as st
+import pandas as pd
+from snowflake.snowpark.context import get_active_session
+
+# Get active Snowflake session
+session = get_active_session()
+
+tw = st.title("CCS Dashboard")
+
+# --------------------------------
+# KPI 1: Total Warehouses
+# --------------------------------
+
+# SQL Query
+query = """
+SELECT COUNT(DISTINCT WAREHOUSE_NAME) AS TOTAL_WAREHOUSES
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+"""
+
+# Execute query
+df = session.sql(query).to_pandas()
+
+# KPI value
+total_warehouses = int(df.iloc[0]["TOTAL_WAREHOUSES"])
+
+
+# --------------------------------
+# KPI 2: Total Databases
+# --------------------------------
+
+query2 = """
+SELECT COUNT(DISTINCT DATABASE_NAME) AS TOTAL_DATABASES
+FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASES
+"""
+
+df2 = session.sql(query2).to_pandas()
+
+total_databases = int(df2.iloc[0]["TOTAL_DATABASES"])
+
+
+# --------------------------------
+# KPI 3: Total Queries Executed
+# --------------------------------
+
+query3 = """
+SELECT COUNT(QUERY_ID) AS TOTAL_QUERIES
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+"""
+
+df3 = session.sql(query3).to_pandas()
+total_queries = int(df3.iloc[0]["TOTAL_QUERIES"])
+
+
+# --------------------------------
+# KPI 4: Total Storage (MB)
+# --------------------------------
+
+query4 = """
+SELECT
+    ROUND(
+        (AVG(
+            STORAGE_BYTES +
+            STAGE_BYTES +
+            FAILSAFE_BYTES
+        ) / 4) / 1000000,
+        2
+    ) AS STORAGE_MB
+FROM SNOWFLAKE.ACCOUNT_USAGE.STORAGE_USAGE
+"""
+
+df4 = session.sql(query4).to_pandas()
+
+storage_mb = (
+    float(df4.iloc[0]["STORAGE_MB"])
+    if df4.iloc[0]["STORAGE_MB"] is not None
+    else 0
+)
+
+
+# --------------------------------
+# Display KPI Scorecards
+# --------------------------------
+
+col1, col2, col3, col4 = st.columns(4)
+
+with col1:
+    st.metric(
+        label="Total Warehouses",
+        value=f"{total_warehouses:,}"
+    )
+
+with col2:
+    st.metric(
+        label="Total Databases",
+        value=f"{total_databases:,}"
+    )
+
+with col3:
+    st.metric(
+        label="Total Queries Executed",
+        value=f"{total_queries:,}"
+    )
+
+
+with col4:
+    st.metric(
+        label="Total Storage (MB)",
+        value=f"{storage_mb:,.2f}"
+    )
+
+
+
+st.divider()
+
+# --------------------------------
+# KPI 5: Last 7 Days Credit Consumption
+# --------------------------------
+
+st.subheader("Last 7 Days Credit Consumption")
+
+query5 = """
+SELECT
+    DATE(START_TIME) AS USAGE_DATE,
+    ROUND(SUM(CREDITS_USED), 2) AS TOTAL_CREDITS
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE DATE(START_TIME) >= DATEADD(
+    DAY, -7, CURRENT_DATE()
+)
+GROUP BY DATE(START_TIME)
+ORDER BY USAGE_DATE
+"""
+
+df5 = session.sql(query5).to_pandas()
+
+# --------------------------------
+# Display Line Chart
+# --------------------------------
+
+if not df5.empty:
+
+    df5["USAGE_DATE"] = pd.to_datetime(df5["USAGE_DATE"])
+
+    df5 = df5.set_index("USAGE_DATE")
+
+    st.line_chart(
+        df5["TOTAL_CREDITS"],
+        x_label="Usage Date",
+        y_label="Credits Consumed",
+        color="#29B5E8"
+    )
+
+    # Display supporting data
+    with st.expander("View Daily Credit Consumption Data"):
+        st.dataframe(
+            df5,
+            use_container_width=True
+        )
+
+else:
+    st.info("No credit consumption data available for the last 7 days.")
+
+
+
+# --------------------------------
+# KPI 6: Warehouse-wise Credit Consumption
+# --------------------------------
+
+st.subheader("Warehouse-wise Credit Consumption")
+
+query6 = """
+SELECT
+    WAREHOUSE_NAME,
+    ROUND(SUM(CREDITS_USED), 2) AS TOTAL_CREDITS
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+GROUP BY WAREHOUSE_NAME
+ORDER BY TOTAL_CREDITS DESC
+"""
+
+df6 = session.sql(query6).to_pandas()
+
+if not df6.empty:
+
+    df6 = df6.set_index("WAREHOUSE_NAME")
+
+    # Bar Chart
+    st.bar_chart(
+        df6["TOTAL_CREDITS"],
+        x_label="Warehouse Name",
+        y_label="Total Credits",
+        color="#29B5E8"
+    )
+
+    # Supporting Data Table
+    with st.expander("View Warehouse Credit Details"):
+        st.dataframe(
+            df6,
+            use_container_width=True
+        )
+
+else:
+    st.info("No warehouse credit consumption data available.")
+
+
+
+# --------------------------------
+# KPI 7: Query Types Analysis
+# --------------------------------
+
+st.divider()
+
+st.subheader("Query Types Analysis")
+
+query7 = """
+SELECT
+    QUERY_TYPE,
+    COUNT(*) AS TOTAL_TIME
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+GROUP BY QUERY_TYPE
+HAVING COUNT(*) > 100
+ORDER BY TOTAL_TIME DESC
+"""
+
+df7 = session.sql(query7).to_pandas()
+
+# Display as a normal table - No Chart
+
+if not df7.empty:
+
+    st.dataframe(
+        df7,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+    st.info("No query types found with more than 100 executions.")
+
+
+
+
+# --------------------------------
+# KPI 8: Monthly Warehouse Consumption
+# --------------------------------
+
+st.divider()
+
+st.subheader("KPI 8: Monthly Warehouse Credit Consumption")
+
+query8 = """
+SELECT
+    DATE_TRUNC('MONTH', START_TIME) AS USAGE_MONTH,
+    MONTHNAME(START_TIME) AS MONTH_NAME,
+    ROUND(SUM(CREDITS_USED), 2) AS TOTAL_CREDITS
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+GROUP BY
+    DATE_TRUNC('MONTH', START_TIME),
+    MONTHNAME(START_TIME)
+ORDER BY USAGE_MONTH
+"""
+
+df8 = session.sql(query8).to_pandas()
+
+# Display Monthly Consumption Chart
+
+if not df8.empty:
+
+    df8["USAGE_MONTH"] = pd.to_datetime(df8["USAGE_MONTH"])
+
+    df8 = df8.set_index("USAGE_MONTH")
+
+    st.bar_chart(
+        df8["TOTAL_CREDITS"],
+        x_label="Month",
+        y_label="Total Credits",
+        color="#29B5E8"
+    )
+
+    # Supporting Data Table
+
+    with st.expander("View Monthly Credit Consumption Details"):
+        st.dataframe(
+            df8,
+            use_container_width=True
+        )
+
+else:
+    st.info("No monthly warehouse consumption data available.")
+
+
