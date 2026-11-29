@@ -23,11 +23,31 @@
 KPI 1 :
 Total Warehosues
 
-Select Distinct WAREHOUSE_NAME
-from 
-SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+import streamlit as st
+from snowflake.snowpark.context import get_active_session
 
-Scorecard
+# Get active Snowflake session
+session = get_active_session()
+
+tw = st.subheader("Total Warehouses")
+
+# SQL Query
+query = """
+SELECT COUNT(DISTINCT WAREHOUSE_NAME) AS TOTAL_WAREHOUSES
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+"""
+
+# Execute query
+df = session.sql(query).to_pandas()
+
+# Extract KPI value
+total_warehouses = int(df.iloc[0]["TOTAL_WAREHOUSES"])
+
+# Display Scorecard
+st.metric(
+    label="", # tw
+    value=total_warehouses
+)
 
 
 KPI2:
