@@ -1,0 +1,98 @@
+/*
+
+Apcahe Iceburg Tables in Snowflake
+
+open table formats.
+
+It defines:
+• How table metadata is stored
+• How data files are organized
+• How snapshots and schema evolution work
+
+Iceberg itself is not a database.
+It is a specification that engines like Snowflake, Spark can read and write.
+
+In Snowflake, Iceberg tables are stored in external object storage such as cloud buckets.
+Snowflake reads and writes data through Iceberg metadata.
+This is different from native Snowflake tables.
+
+What Iceberg solves really well ?
+
+If you need multiple engines to read and write the same data, Iceberg is a strong choice.
+
+Examples:
+• Spark for processing
+• Snowflake for analytics
+
+Iceberg avoids data duplication between systems.
+
+It is an open table formats.
+Iceberg metadata is open and portable.
+You are not locked into one vendor storage format.
+
+
+Schema evolution
+
+Iceberg handles:
+• Column additions
+• Column renames
+• Type evolution
+
+without rewriting entire datasets.
+
+This is valuable for fast changing event data.
+
+
+-- Why Not Iceberg Tables ?
+
+Performance is not the same as native tables
+
+Snowflake native tables are deeply optimized.
+
+They use:
+• Micro partitions
+• Automatic clustering
+• Result cache
+• Search optimization
+• Materialized views
+
+Iceberg tables do not benefit from most of these optimizations.
+
+There is:
+• No automatic clustering
+• No micro partition pruning
+• No automatic reclustering
+• Slower dashboards
+• Higher query cost
+• More operational complexity
+. Performance depends heavily on how data is written by upstream engines.
+
+For heavy analytics, native tables are usually faster.
+
+
+Cost control becomes harder
+
+Because data lives outside Snowflake storage:
+
+• Snowflake cannot optimize file layout
+• Poor file sizes increase scan cost
+• Bad partitioning hurts every query
+
+If upstream writes many small files, Snowflake pays the price every time it reads them.
+
+
+
+-- Best Snowflake Project has mix of both tables
+
+External systems write Iceberg tables
+Snowflake reads Iceberg for ingestion
+Snowflake transforms into native tables
+BI and analytics use native tables
+
+
+Use this rule of thumb:
+
+If Snowflake is your primary analytics engine, use native tables.
+If Snowflake is one of many engines, consider Iceberg.
+
+*/
