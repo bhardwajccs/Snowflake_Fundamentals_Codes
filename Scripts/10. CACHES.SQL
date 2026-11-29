@@ -20,22 +20,26 @@
       -- " ALTER SESSION SET USE_CACHED_RESULT = TRUE ";
 
 SHOW TABLES;
+SHOWSTAGES;
 
-Select * from FIN; -- 874 ms -- Query executed for 1st time so tim eis large. -- See Query Profiloe more info.
+Select * from FIN; -- 874 ms -- Query executed for 1st time so time is large. -- See Query Profiloe more info.
 
-Select * from DUMMY; -- 149 ms -- Result Cache is Used since same Query -- No Active WH is Needed.
+Select * from FIN; -- 149 ms -- Result Cache is Used since same Query -- No Active WH is Needed.
 
-Select * from DUMMY; -- 46 ms -- Disable WH -- still Query executed from Result Cache only.
+Select * from FIN; -- 46 ms -- Disable WH -- still Query executed from Result Cache only.
 
-Select *,CURRENT_DATE() from FIN;
+Select *,CURRENT_DATE() from FIN; -- WH Needed
 
-Select COUNTRY from FIN;
+Select COUNTRY from FIN; -- WH Needed
 
--- Sinc we included one new column -- Now Query Result Cache is Invlaid -- WH is needed.
 
-Select *, current_date() from child;  -- 547 ms
+-- Disable at Current Session
 
 ALTER SESSION SET USE_CACHED_RESULT = FALSE;
+
+-- Disable Account level
+
+ALTER ACCOUNT SET USE_CACHED_RESULT = False;
 
 
 
@@ -45,13 +49,13 @@ ALTER SESSION SET USE_CACHED_RESULT = FALSE;
 
 -- " Percentage scanned from cache " = 100 % -- in Query Profile.
 
-Select TRAINER from Courses; -- Percentage scanned from cache = 100 % 
+Select COUNTRY from FIN; -- WH Needed -- Percentage scanned from cache = 100 % 
 
 -- DISABLE WH Mannually -- Now this CACHE will Not be used 
 
 -- Now it will be TABLE SCAN Only -- NO CACHE.
 
-Select TRAINER from Courses; -- Percentage scanned from cache = 0 %
+Select COUNTRY from FIN; -- Percentage scanned from cache = 0 %
 
 
 
@@ -63,7 +67,7 @@ Select TRAINER from Courses; -- Percentage scanned from cache = 0 %
 
 -- Its in Cloud Services Layer (control plane)
 
--- When we load data into SF -- Micropartitions craeted and metadata info gets Saved in MEtadata Cache automatically..
+-- When we load data into SF Tables -- Micropartitions craeted and metadata info gets Saved in MEtadata Cache automatically..
 
 -- This cache includes metadata such as:
 
@@ -84,11 +88,12 @@ This CACHE Can't be DISABLED.
 
 -- This is Metadata OOPERATION
 
-SHOW TABLES; -- See in Query Profile
+SHOW TABLES; -- See in Query Profile it says METADAT6A Operation
 
-Select COUNT(*) FROM Fin; -- -- See in Query Profile
+Select COUNT(*) FROM Fin; -- -- See in Query Profile it says METADATA Operation
 
 
 -- Finally
 
 ALTER SESSION SET USE_CACHED_RESULT = TRUE;
+
