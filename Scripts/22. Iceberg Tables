@@ -204,193 +204,169 @@ If Snowflake is one of many engines, consider Iceberg.
 
 -- We use Snowflake-managed Iceberg catalog with Azure ADLS as the external storage.
 
+*/
 
--- STEP 1
+CREATE OR REPLACE STORAGE INTEGRATION azure_storage_integration
+    TYPE = EXTERNAL_STAGE
+    STORAGE_PROVIDER = AZURE
+    ENABLED = TRUE
+    AZURE_TENANT_ID = '5df7bfe8-c66e-4465-9a6b-7636fd5c6dd8'
+    STORAGE_ALLOWED_LOCATIONS = ('azure://lalitsadatalake.dfs.core.windows.net/iceberg-data/')   -- replace blob w dfs
+    ;
 
--- use dfs for ADLS Gen2
-
--- azure://lalitsadatalake.dfs.core.windows.net/iceberg-data/snowflake/
+DESC storage integration azure_storage_integration;
 
 
--- STEP 2
-
--- Make "External Volumn in SNOWFLAKE" -- Connect SF to Azure
-
-USE ROLE ACCOUNTADMIN;
+-- Make External Volume in Snowflake
 
 CREATE OR REPLACE EXTERNAL VOLUME AZURE_ICEBERG_VOLUME
     STORAGE_LOCATIONS =
     (
         (
-            NAME = 'AZURE_ADLS_LOCATION'
+            NAME = 'AZURE_ICEBERG_LOCATION'
             STORAGE_PROVIDER = 'AZURE'
             STORAGE_BASE_URL =
-              'azure://lalitdatalake.dfs.core.windows.net/iceberg-data/snowflake/'
+                'azure://laliticebergstorage.dfs.core.windows.net/iceberg-data/'
             AZURE_TENANT_ID = '5df7bfe8-c66e-4465-9a6b-7636fd5c6dd8'
         )
-    )
-    ALLOW_WRITES = TRUE;
+    );
 
-
--- STEP 3
-
--- Give SNOWFLAKE Access in Azure
--- Storage Blob Data Contributor
+-- Grant Snowflake Access to Azure
 
 DESC EXTERNAL VOLUME AZURE_ICEBERG_VOLUME;
 
--- TEST
 
-SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME(
-    'AZURE_ICEBERG_VOLUME'
-);
+-- Verify External Volumn
+
+SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME('AZURE_ICEBERG_VOLUME');
 
 
--- STEP 4
 
--- DB and Schema, Compute
+-- Database and Schema
 
-CREATE OR REPLACE DATABASE ICEBERG_DB;
+CREATE OR REPLACE DATABASE LALIT_ICEBERG_DB;
+CREATE OR REPLACE SCHEMA LALIT_ICEBERG_DB.ICEBERG_SCHEMA;
+USE DATABASE LALIT_ICEBERG_DB;
+USE SCHEMA ICEBERG_SCHEMA;
 
-CREATE OR REPLACE SCHEMA ICEBERG_DB.RAW;
 
-USE DATABASE ICEBERG_DB;
+-- Snowflake-managed Iceberg table
+-- Snowflake manages the Iceberg catalog and metadata operations, while Azure stores the actual data and metadata files.
 
-USE SCHEMA RAW;
+-- Only supported data types ARE
+-- STRING, NUMBER(20,0), decimal(20,2), date
 
-CREATE OR REPLACE WAREHOUSE ICEBERG_WH
-    WAREHOUSE_SIZE = 'XSMALL'
-    AUTO_SUSPEND = 60
-    AUTO_RESUME = TRUE;
-
--- Cancel Long Query
-
-SELECT SYSTEM$VERIFY_EXTERNAL_VOLUME(
-    'AZURE_ICEBERG_VOLUME'
-);
-
--- Make Table 
-
-CREATE OR REPLACE TABLE RETAIL_SALES_SOURCE
+CREATE OR REPLACE ICEBERG TABLE CUSTOMER_ICEBERG
 (
-    ORDER_ID NUMBER,
-    CUSTOMER_NAME VARCHAR(100),
-    PRODUCT_NAME VARCHAR(100),
-    QUANTITY NUMBER,
-    SALES_AMOUNT NUMBER(12,2),
-    ORDER_DATE DATE,
-    REGION VARCHAR(50)
-);
-
-INSERT INTO RETAIL_SALES_SOURCE VALUES
-(1001, 'John', 'Laptop', 2, 2400, '2026-11-01', 'East'),
-(1002, 'David', 'Mobile', 3, 1800, '2026-11-02', 'West'),
-(1003, 'Smith', 'Tablet', 1, 500, '2026-11-03', 'North'),
-(1004, 'Peter', 'Laptop', 1, 1200, '2026-11-04', 'East'),
-(1005, 'James', 'Mobile', 2, 1200, '2026-11-05', 'South');
-
-SELECT * FROM RETAIL_SALES_SOURCE;
-
-
-
--- Make Snowflake Iceberg Table with Snowflake as the catalog and Azure ADLS as the physical storage.
--- Snowflake writes Parquet data files and Iceberg metadata files to your Azure storage location.
--- create Iceberg data and metadata in Azure ADLS.
-
-CREATE OR REPLACE ICEBERG TABLE RETAIL_SALES_ICEBERG
-(
-    ORDER_ID NUMBER(20,2),
-    CUSTOMER_NAME VARCHAR,
-    PRODUCT_NAME VARCHAR,
-    QUANTITY NUMBER(20,2),
-    SALES_AMOUNT NUMBER(12,2),
-    ORDER_DATE DATE,
-    REGION VARCHAR
+    CUSTOMER_ID NUMBER(38,0),
+    CUSTOMER_NAME STRING,
+    CITY STRING,
+    COUNTRY STRING,
+    SALES_AMOUNT DECIMAL(18,2),
+    CREATED_DATE DATE
 )
-PARTITION BY (REGION)
-EXTERNAL_VOLUME = 'AZURE_ICEBERG_VOLUME'
 CATALOG = 'SNOWFLAKE'
-BASE_LOCATION = 'retail_sales_iceberg';
+EXTERNAL_VOLUME = 'AZURE_ICEBERG_VOLUME'
+BASE_LOCATION = 'warehouse/customers/';
 
 
+-- Data Insertion 2 Ways
 
--- Insert Data
-
-INSERT INTO RETAIL_SALES_ICEBERG
-SELECT *
-FROM RETAIL_SALES_SOURCE;
+INSERT INTO CUSTOMER_ICEBERG
+VALUES
+    (1, 'John Smith', 'New York', 'USA', 1500.50, '2026-11-01'),
+    (2, 'David Brown', 'Chicago', 'USA', 2500.00, '2026-11-02'),
+    (3, 'Mike Wilson', 'Dallas', 'USA', 3500.75, '2026-11-03'),
+    (4, 'Robert Lee', 'Seattle', 'USA', 4200.00, '2026-11-04'),
+    (5, 'James Miller', 'Boston', 'USA', 1800.25, '2026-11-05');
 
 
 /*
 
--- CTAS
+-- Way 2 : INSERT INTO
 
-CREATE OR REPLACE ICEBERG TABLE RETAIL_SALES_ICEBERG_CTAS
-(
-    ORDER_ID NUMBER,
-    CUSTOMER_NAME VARCHAR(100),
-    PRODUCT_NAME VARCHAR(100),
-    QUANTITY NUMBER,
-    SALES_AMOUNT NUMBER(12,2),
-    ORDER_DATE DATE,
-    REGION VARCHAR(50)
-)
-EXTERNAL_VOLUME = 'AZURE_ICEBERG_VOLUME'
-CATALOG = 'SNOWFLAKE'
-BASE_LOCATION = 'retail_sales_iceberg_ctas'
-AS
-SELECT *
-FROM RETAIL_SALES_SOURCE;
+INSERT INTO CUSTOMER_ICEBERG
+SELECT
+    CUSTOMER_ID,
+    CUSTOMER_NAME,
+    CITY,
+    COUNTRY,
+    SALES_AMOUNT,
+    CREATED_DATE
+FROM CUSTOMER_SOURCE;
 
 */
 
 
--- Validation
+-- Icebuerg Tables support -- INSERT, UPDATE, DELETE and MERGE
 
--- Read Iceberg data
-SELECT *
-FROM RETAIL_SALES_ICEBERG;
-
--- Check total records
-SELECT COUNT(*)
-FROM RETAIL_SALES_ICEBERG;
-
--- Check table definition
-DESC ICEBERG TABLE RETAIL_SALES_ICEBERG;
-
--- List Iceberg tables
-SHOW ICEBERG TABLES IN SCHEMA ICEBERG_DB.RAW;
+UPDATE CUSTOMER_ICEBERG
+SET SALES_AMOUNT = 5000
+WHERE CUSTOMER_ID = 1;
 
 
--- Check Iceberg metadata
-
-SELECT *
-FROM ICEBERG_DB.INFORMATION_SCHEMA.ICEBERG_TABLES;
-
--- Azure Portal > Snowflake > See Metadata
+DELETE FROM CUSTOMER_ICEBERG
+WHERE CUSTOMER_ID = 5;
 
 
+MERGE INTO CUSTOMER_ICEBERG T
+USING CUSTOMER_SOURCE S
+ON T.CUSTOMER_ID = S.CUSTOMER_ID
 
--- Add More Data
+MERGE INTO CUSTOMER_ICEBERG T
+USING CUSTOMER_SOURCE S
+ON T.CUSTOMER_ID = S.CUSTOMER_ID
 
-INSERT INTO RETAIL_SALES_ICEBERG
-VALUES
-(1006, 'Michael', 'Laptop', 2, 2400,
- '2026-11-06', 'West'),
-(1007, 'Robert', 'Mobile', 1, 600,
- '2026-11-07', 'North');
+WHEN MATCHED THEN
+    UPDATE SET
+        T.SALES_AMOUNT = S.SALES_AMOUNT
+
+WHEN NOT MATCHED THEN
+    INSERT (
+        CUSTOMER_ID,
+        CUSTOMER_NAME,
+        CITY,
+        COUNTRY,
+        SALES_AMOUNT,
+        CREATED_DATE
+    )
+    VALUES (
+        S.CUSTOMER_ID,
+        S.CUSTOMER_NAME,
+        S.CITY,
+        S.COUNTRY,
+        S.SALES_AMOUNT,
+        S.CREATED_DATE
+    );
 
 
- SELECT
-    REGION,
-    COUNT(*) AS TOTAL_ORDERS,
-    SUM(SALES_AMOUNT) AS TOTAL_SALES
-FROM RETAIL_SALES_ICEBERG
-GROUP BY REGION;
 
--- Snowflake updates the Iceberg table's data and metadata as part of the write operation.
+SELECT * FROM CUSTOMER_ICEBERG;
 
-If Snowflake is your primary analytics engine, use native tables.
-If Snowflake is one of many engines, consider Iceberg.
+-- table Metadata
 
-*/
+DESCRIBE ICEBERG TABLE CUSTOMER_ICEBERG;
+
+-- All Iceberg tables
+
+SHOW ICEBERG TABLES
+IN SCHEMA LALIT_ICEBERG_DB.ICEBERG_SCHEMA;
+
+
+-- You should see the Iceberg data and metadata files in your Azure container.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
