@@ -1,4 +1,5 @@
 /*
+
 EXTERNAL TABLES
 
 Snowflake external tables allow you to query data stored in cloud storage (Amazon S3, Google Cloud Storage, or Microsoft Azure) without loading it into Snowflake. They function as a "read-only" metadata layer over files in an external stage, making them ideal for data lake architectures or cost-effective archival.
@@ -12,13 +13,58 @@ Disadvantages
   2 Only READ Only No DML.
   3 External Stage must be there that may add complexity.  
 */
- Show stages;
+
+CREATE OR REPLACE STORAGE INTEGRATION azure_storage_integration
+    TYPE = EXTERNAL_STAGE
+    STORAGE_PROVIDER = AZURE
+    ENABLED = TRUE
+    AZURE_TENANT_ID = '5df7bfe8-c66e-4465-9a6b-7636fd5c6dd8'
+    STORAGE_ALLOWED_LOCATIONS = ('azure://lalitsadatalake.blob.core.windows.net/raw/')   -- replace https w azure
+    ;
+
+
+-- STEP 2
+
+-- Grant Snowflake to access to Storage Locations on Azure.
+
+-- To SNOWFLAKE APP give
+-- Azure Services » Storage Accounts >> Access Control (IAM) » Add role assignment.>> Add below 2 Roles > Add Member > Add SF App.
+
+    -- Storage Blob Data Reader (read only access)
+    -- Storage Blob Data Contributor (read and write access)
+
+DESC Storage Integration azure_storage_integration;
+
+
+
+-- STEP 3: 
+
+-- File FORMATs
+
+CREATE OR REPLACE FILE FORMAT CSV_FORMAT_NEW
+                                        Type = CSV
+                                        SKIP_HEADER = 1
+                                        FIELD_DELIMITER = ','
+                                        RECORD_DELIMITER = '\n'
+                                        FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+                                        ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE;
+
+
+-- STEP 4:
+
+-- External Stage
+
+CREATE OR REPLACE STAGE Azure_Ext_Stg_New
+    STORAGE_INTEGRATION = azure_storage_integration
+    URL = 'azure://lalitsadatalake.blob.core.windows.net/raw/'
+    FILE_FORMAT = CSV_FORMAT_NEW
+    ;
+
+
+-- LIST Stage Files.
 
 LIST @Azure_Ext_Stg_New;
 
--- method 1 -- External Table without SCHEMA
-
--- Ext table has "VALUES" Column by DEFAULT to hold all data.
 
 SHOW NOTIFICATION INTEGRATIONS;
 
@@ -39,6 +85,11 @@ CREATE OR REPLACE EXTERNAL TABLE my_ext_tbl
                 );
 */
 
+
+-- method 1 -- External Table without SCHEMA
+
+-- Ext table has "VALUES" Column by DEFAULT to hold all data.
+
 CREATE OR REPLACE EXTERNAL TABLE my_ext_tbl
     --INTEGRATION = 'Azure_Notification_Int_v55'
     with location = @Azure_Ext_Stg_New
@@ -49,6 +100,8 @@ CREATE OR REPLACE EXTERNAL TABLE my_ext_tbl
                 );
 
 Select * from my_ext_tbl;
+
+Select $1,$2 from @Azure_Ext_Stg_New;
 
 /*
 
@@ -65,6 +118,7 @@ List @Azure_Ext_Stg_New/Courses_Data;
 Select $1, $2,$3 from @Azure_Ext_Stg_New/Courses_Data;
 
 -- Extract Columns
+
 Select 
     VALUE:c1::varchar as "CourseName",
     VALUE:c2::varchar as "Trainer",
@@ -107,10 +161,11 @@ FROM TABLE(
 );
 
 -- Second make -- External Table dynamically using USING TEMPLATE
+-- OBJECT_Construct will convert all columns into Object Data type and finally convert it into Array w ARRAY_AGG()
 
 CREATE OR REPLACE EXTERNAL TABLE EXT_EMPLOYEE_DYNAMIC
 USING TEMPLATE
-(
+(   
     SELECT ARRAY_AGG(OBJECT_CONSTRUCT(*))
         FROM TABLE(
             INFER_SCHEMA(
@@ -127,7 +182,7 @@ AUTO_REFRESH = FALSE;
 Select * from EXT_EMPLOYEE_DYNAMIC;
 
 
-
+-- Metadata of Table Ext
 DESC EXTERNAL TABLE EXT_EMPLOYEE_DYNAMIC;
 
 
@@ -136,6 +191,18 @@ SELECT
     Trainer,
     METADATA$FILENAME AS SOURCE_FILE
 FROM EXT_EMPLOYEE_DYNAMIC;
+
+CREATE OR REPLACE NOTIFICATION INTEGRATION Azure_Notification_Int_v55
+    ENABLED = TRUE
+    TYPE = QUEUE
+    NOTIFICATION_PROVIDER = AZURE_STORAGE_QUEUE
+    AZURE_TENANT_ID = '5df7bfe8-c66e-4465-9a6b-7636fd5c6dd8'
+    AZURE_STORAGE_QUEUE_PRIMARY_URI = 'https://lalitsadatalake.queue.core.windows.net/queuesf111'
+    ;
+    
+
+desc notification integration Azure_Notification_Int_v55;
+
 
 
 -- Enable AUTO_REFRESH with Azure Notification Integration -- enable automatic file metadata refresh.
@@ -193,3 +260,7 @@ SELECT
     Trainer,
     METADATA$FILENAME AS SOURCE_FILE
 FROM EXT_EMPLOYEE_DYNAMIC;
+
+-- No DML on Ext Tables.
+
+-- 
